@@ -23,7 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import com.example.R
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -90,19 +92,13 @@ fun ProfessionalTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
+                Image(
+                    painter = painterResource(id = R.drawable.icon),
+                    contentDescription = "Logo",
                     modifier = Modifier
                         .size(32.dp)
-                        .background(Color.White.copy(alpha = 0.2f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "V",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                }
+                        .clip(CircleShape)
+                )
                 Column {
                     Text(
                         text = title.uppercase(),
@@ -247,7 +243,7 @@ fun NavigationWrapper(
                             )
                             DrawerItem(
                                 label = "Payments",
-                                icon = Icons.Default.Payments,
+                                icon = Icons.Default.Payment,
                                 selected = currentRoute == "payments",
                                 onClick = {
                                     navController.navigate("payments") { launchSingleTop = true }
@@ -256,7 +252,7 @@ fun NavigationWrapper(
                             )
                             DrawerItem(
                                 label = "Reports",
-                                icon = Icons.Default.Assessment,
+                                icon = Icons.Default.BarChart,
                                 selected = currentRoute == "reports",
                                 onClick = {
                                     navController.navigate("reports") { launchSingleTop = true }
@@ -359,14 +355,14 @@ fun DrawerHeader(authState: AuthState, authViewModel: AuthViewModel) {
             .padding(24.dp)
     ) {
         Column {
-            Icon(
-                imageVector = Icons.Default.Payments,
+            Image(
+                painter = painterResource(id = R.drawable.icon),
                 contentDescription = null,
-                tint = Color.White,
                 modifier = Modifier
                     .size(56.dp)
                     .background(Color.White.copy(alpha = 0.2f), CircleShape)
                     .padding(8.dp)
+                    .clip(CircleShape)
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
@@ -455,19 +451,15 @@ fun LoginScreen(
         verticalArrangement = Arrangement.Center
     ) {
         Spacer(modifier = Modifier.height(32.dp))
-        Box(
+        Image(
+            painter = painterResource(id = R.drawable.icon),
+            contentDescription = "Logo",
             modifier = Modifier
                 .size(96.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Payments,
-                contentDescription = "Logo",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(48.dp)
-            )
-        }
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), CircleShape)
+                .padding(16.dp)
+                .clip(CircleShape)
+        )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = "Vaddi App",
@@ -734,7 +726,7 @@ fun DashboardScreen(
                 onMenuClick = { scope.launch { drawerState.open() } },
                 actions = {
                     IconButton(onClick = { navController.navigate("settings") }) {
-                        Icon(Icons.Default.AccountCircle, contentDescription = "Settings", tint = Color.White)
+                        Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
                     }
                 }
             )
