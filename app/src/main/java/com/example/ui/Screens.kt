@@ -72,6 +72,36 @@ fun formatTimestamp(timestamp: Long): String {
     return sdf.format(Date(timestamp))
 }
 
+@Composable
+fun OfflineBanner() {
+    Surface(
+        color = MaterialTheme.colorScheme.error,
+        contentColor = MaterialTheme.colorScheme.onError,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                Icons.Default.WifiOff,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Offline Mode: Internet connection required for CRUD actions.",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfessionalTopBar(
@@ -186,6 +216,11 @@ fun NavigationWrapper(
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
 
     val currencyFormat by mainViewModel.currencyFormat.collectAsState()
+    val isOnline by mainViewModel.isOnline.collectAsState()
+
+    val startDestination = remember {
+        if (authViewModel.authState.value is AuthState.Authenticated) "dashboard" else "login"
+    }
 
     MyApplicationTheme {
         Surface(
@@ -194,20 +229,11 @@ fun NavigationWrapper(
         ) {
             val isAuthScreen = currentRoute == "login" || currentRoute == "register"
 
-            if (isAuthScreen) {
-                NavHost(navController = navController, startDestination = "login") {
-                    composable("login") {
-                        LoginScreen(authViewModel, navController, mainViewModel)
-                    }
-                    composable("register") {
-                        RegisterScreen(authViewModel, navController)
-                    }
-                }
-            } else {
-                ModalNavigationDrawer(
-                    drawerState = drawerState,
-                    gesturesEnabled = !isAuthScreen,
-                    drawerContent = {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                gesturesEnabled = !isAuthScreen,
+                drawerContent = {
+                    if (!isAuthScreen) {
                         ModalDrawerSheet(
                             drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
                             modifier = Modifier.width(300.dp)
@@ -285,36 +311,46 @@ fun NavigationWrapper(
                                 selected = false,
                                 onClick = {
                                     authViewModel.logout()
-                                    navController.navigate("login") {
-                                        popUpTo(0) { inclusive = true }
-                                    }
                                     scope.launch { drawerState.close() }
                                 }
                             )
                         }
                     }
-                ) {
-                    NavHost(navController = navController, startDestination = "dashboard") {
-                        composable("dashboard") {
-                            DashboardScreen(mainViewModel, authViewModel, drawerState, navController)
-                        }
-                        composable("borrowers") {
-                            BorrowersScreen(mainViewModel, drawerState, navController)
-                        }
-                        composable("loans") {
-                            LoansScreen(mainViewModel, drawerState, navController)
-                        }
-                        composable("payments") {
-                            PaymentsScreen(mainViewModel, drawerState, navController)
-                        }
-                        composable("reports") {
-                            ReportsScreen(mainViewModel, drawerState)
-                        }
-                        composable("calculator") {
-                            CalculatorScreen(drawerState)
-                        }
-                        composable("settings") {
-                            SettingsScreen(mainViewModel, authViewModel, drawerState, navController)
+                }
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (!isOnline) {
+                        OfflineBanner()
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        NavHost(navController = navController, startDestination = startDestination) {
+                            composable("login") {
+                                LoginScreen(authViewModel, navController, mainViewModel)
+                            }
+                            composable("register") {
+                                RegisterScreen(authViewModel, navController)
+                            }
+                            composable("dashboard") {
+                                DashboardScreen(mainViewModel, authViewModel, drawerState, navController)
+                            }
+                            composable("borrowers") {
+                                BorrowersScreen(mainViewModel, drawerState, navController)
+                            }
+                            composable("loans") {
+                                LoansScreen(mainViewModel, drawerState, navController)
+                            }
+                            composable("payments") {
+                                PaymentsScreen(mainViewModel, drawerState, navController)
+                            }
+                            composable("reports") {
+                                ReportsScreen(mainViewModel, drawerState)
+                            }
+                            composable("calculator") {
+                                CalculatorScreen(drawerState)
+                            }
+                            composable("settings") {
+                                SettingsScreen(mainViewModel, authViewModel, drawerState, navController)
+                            }
                         }
                     }
                 }
@@ -326,7 +362,7 @@ fun NavigationWrapper(
                     navController.navigate("login") {
                         popUpTo(0) { inclusive = true }
                     }
-                } else if (authState is AuthState.Authenticated && (currentRoute == "login" || currentRoute == null)) {
+                } else if (authState is AuthState.Authenticated && (currentRoute == "login" || currentRoute == "register" || currentRoute == null)) {
                     navController.navigate("dashboard") {
                         popUpTo(0) { inclusive = true }
                     }
@@ -445,6 +481,8 @@ fun LoginScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -615,6 +653,8 @@ fun RegisterScreen(authViewModel: AuthViewModel, navController: NavController) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1595,6 +1635,9 @@ fun LoansScreen(
             loan = selectedLoanForHistory!!,
             borrowerName = selectedBorrowerName,
             payments = payments,
+            onDeletePayment = { payment ->
+                viewModel.removePayment(payment.paymentId)
+            },
             onDismiss = { selectedLoanForHistory = null }
         )
     }
@@ -1732,6 +1775,7 @@ fun LoanPaymentHistoryDialog(
     loan: Loan,
     borrowerName: String,
     payments: List<Payment>,
+    onDeletePayment: ((Payment) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val loanPayments = payments.filter { it.loanId == loan.loanId }.sortedByDescending { it.paymentDate }
@@ -1822,46 +1866,68 @@ fun LoanPaymentHistoryDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = when (payment.paymentType) {
-                                                "INTEREST" -> "Interest Collection"
-                                                "PARTIAL_PRINCIPAL" -> "Partial Principal"
-                                                "LOAN_CLEARANCE" -> "Loan Closed"
-                                                else -> payment.paymentType
-                                            },
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = com.example.util.IndianCurrencyFormatter.formatCurrency(payment.amount),
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
-                                            color = Color(0xFF4CAF50)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = formatTimestamp(payment.paymentDate),
-                                            fontSize = 11.sp,
-                                            color = Color.Gray
-                                        )
-                                        if (payment.remarks.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
                                             Text(
-                                                text = payment.remarks,
+                                                text = when (payment.paymentType) {
+                                                    "INTEREST" -> "Interest Collection"
+                                                    "PARTIAL_PRINCIPAL" -> "Partial Principal"
+                                                    "LOAN_CLEARANCE" -> "Loan Closed"
+                                                    else -> payment.paymentType
+                                                },
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = com.example.util.IndianCurrencyFormatter.formatCurrency(payment.amount),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = Color(0xFF4CAF50)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = formatTimestamp(payment.paymentDate),
                                                 fontSize = 11.sp,
-                                                color = Color.Gray,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                color = Color.Gray
+                                            )
+                                            if (payment.remarks.isNotEmpty()) {
+                                                Text(
+                                                    text = payment.remarks,
+                                                    fontSize = 11.sp,
+                                                    color = Color.Gray,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (onDeletePayment != null) {
+                                        IconButton(
+                                            onClick = { onDeletePayment(payment) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = "Delete Payment",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
@@ -2155,12 +2221,11 @@ fun LoanFormDialog(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                com.example.util.AmountOutlinedTextField(
                     value = principal,
-                    onValueChange = { principal = com.example.util.IndianCurrencyFormatter.formatString(it) },
+                    onValueChange = { principal = it },
                     label = { Text("Principal Amount (₹) *") },
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -2324,6 +2389,37 @@ fun PaymentsScreen(
                     }
                 }
             } else {
+                val totalCollected = payments.sumOf { it.amount }
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Total Transactions", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+                            Text("${payments.size} Records", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Total Collections", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+                            Text(
+                                com.example.util.IndianCurrencyFormatter.formatCurrency(totalCollected),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2392,7 +2488,7 @@ fun PaymentCard(
                     Text(formatTimestamp(payment.paymentDate), fontSize = 12.sp, color = Color.Gray)
                 }
                 Text(
-                    "₹${payment.amount}",
+                    com.example.util.IndianCurrencyFormatter.formatCurrency(payment.amount),
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                     color = Color(0xFF4CAF50)
@@ -2556,12 +2652,11 @@ fun PaymentFormDialog(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                com.example.util.AmountOutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = com.example.util.IndianCurrencyFormatter.formatString(it) },
+                    onValueChange = { amount = it },
                     label = { Text("Payment Amount (₹) *") },
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -2893,12 +2988,11 @@ fun SimpleInterestCalculator() {
         Text("Monthly Interest Calculator", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
         Spacer(modifier = Modifier.height(16.dp))
 
-        OutlinedTextField(
+        com.example.util.AmountOutlinedTextField(
             value = principal,
-            onValueChange = { principal = com.example.util.IndianCurrencyFormatter.formatString(it) },
+            onValueChange = { principal = it },
             label = { Text("Principal Amount (₹)") },
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Monthly Interest Rate (%)") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -2941,12 +3035,11 @@ fun DailyInterestCalculator() {
         Text("Daily Interest Calculator", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
         Spacer(modifier = Modifier.height(16.dp))
 
-        OutlinedTextField(
+        com.example.util.AmountOutlinedTextField(
             value = principal,
-            onValueChange = { principal = com.example.util.IndianCurrencyFormatter.formatString(it) },
+            onValueChange = { principal = it },
             label = { Text("Principal Amount (₹)") },
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Daily Interest Rate (%)") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -2992,12 +3085,11 @@ fun DateToDateInterestCalculator() {
         Text("Date-to-Date Interest Calculator", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
         Spacer(modifier = Modifier.height(16.dp))
 
-        OutlinedTextField(
+        com.example.util.AmountOutlinedTextField(
             value = principal,
-            onValueChange = { principal = com.example.util.IndianCurrencyFormatter.formatString(it) },
+            onValueChange = { principal = it },
             label = { Text("Principal Amount (₹)") },
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(
@@ -3070,12 +3162,11 @@ fun CompoundInterestCalculator() {
         Text("Compound Interest Calculator", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
         Spacer(modifier = Modifier.height(16.dp))
 
-        OutlinedTextField(
+        com.example.util.AmountOutlinedTextField(
             value = principal,
-            onValueChange = { principal = com.example.util.IndianCurrencyFormatter.formatString(it) },
+            onValueChange = { principal = it },
             label = { Text("Principal Amount (₹)") },
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Annual Rate (%)") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -3120,12 +3211,11 @@ fun EmiCalculator() {
         Text("EMI / Installment Calculator", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
         Spacer(modifier = Modifier.height(16.dp))
 
-        OutlinedTextField(
+        com.example.util.AmountOutlinedTextField(
             value = principal,
-            onValueChange = { principal = com.example.util.IndianCurrencyFormatter.formatString(it) },
+            onValueChange = { principal = it },
             label = { Text("Loan Principal (₹)") },
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Annual Rate of Interest (%)") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))

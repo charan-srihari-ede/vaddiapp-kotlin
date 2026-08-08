@@ -95,6 +95,26 @@ class MainViewModel(
 ) : AndroidViewModel(application) {
 
     // --- Core Data Flows ---
+    private val networkObserver = com.example.util.NetworkObserver(application)
+    val isOnline: StateFlow<Boolean> = networkObserver.isOnline
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), networkObserver.isCurrentlyConnected())
+
+    fun isCurrentlyOnline(): Boolean = networkObserver.isCurrentlyConnected()
+
+    private fun checkNetworkAndExecute(block: suspend () -> Unit) {
+        if (!networkObserver.isCurrentlyConnected()) {
+            showToast("Internet connection required to perform this action.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                showToast("Operation failed: ${e.localizedMessage}")
+            }
+        }
+    }
+
     val borrowers = repository.getBorrowers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -467,127 +487,134 @@ class MainViewModel(
     // --- Action Methods (CRUD) ---
 
     fun insertBorrower(borrower: Borrower) {
-        viewModelScope.launch {
-            try {
-                repository.addBorrower(borrower)
-                showToast("Record successfully updated in safe remote cache.")
-            } catch (e: Exception) {
-                showToast("Operation failed: ${e.localizedMessage}")
-            }
+        checkNetworkAndExecute {
+            repository.addBorrower(borrower)
+            showToast("Record successfully updated in safe remote cache.")
         }
     }
 
     fun removeBorrower(borrowerId: String, name: String) {
-        viewModelScope.launch {
-            try {
-                repository.deleteBorrower(borrowerId, name)
-                showToast("Record successfully updated in safe remote cache.")
-            } catch (e: Exception) {
-                showToast("Operation failed: ${e.localizedMessage}")
-            }
+        checkNetworkAndExecute {
+            repository.deleteBorrower(borrowerId, name)
+            showToast("Record successfully updated in safe remote cache.")
         }
     }
 
     fun insertLoan(loan: Loan) {
-        viewModelScope.launch {
-            try {
-                repository.addLoan(loan)
-                showToast("Record successfully updated in safe remote cache.")
-            } catch (e: Exception) {
-                showToast("Operation failed: ${e.localizedMessage}")
-            }
+        checkNetworkAndExecute {
+            repository.addLoan(loan)
+            showToast("Record successfully updated in safe remote cache.")
         }
     }
 
     fun removeLoan(loanId: String) {
-        viewModelScope.launch {
-            try {
-                repository.deleteLoan(loanId)
-                showToast("Record successfully updated in safe remote cache.")
-            } catch (e: Exception) {
-                showToast("Operation failed: ${e.localizedMessage}")
-            }
+        checkNetworkAndExecute {
+            repository.deleteLoan(loanId)
+            showToast("Record successfully updated in safe remote cache.")
         }
     }
 
     fun insertPayment(payment: Payment) {
-        viewModelScope.launch {
-            try {
-                repository.addPayment(payment)
-                // Check if this is a loan clearance payment, and automatically close the loan
-                if (payment.paymentType == "LOAN_CLEARANCE" || payment.paymentType == "FULL_PAYMENT") {
-                    repository.updateLoanStatus(payment.loanId, "CLOSED")
-                }
-                showToast("Record successfully updated in safe remote cache.")
-            } catch (e: Exception) {
-                showToast("Operation failed: ${e.localizedMessage}")
+        checkNetworkAndExecute {
+            repository.addPayment(payment)
+            // Check if this is a loan clearance payment, or re-evaluate loan status
+            if (payment.paymentType == "LOAN_CLEARANCE" || payment.paymentType == "FULL_PAYMENT") {
+                repository.updateLoanStatus(payment.loanId, "CLOSED")
+            } else {
+                reevaluateLoanStatus(payment.loanId)
             }
+            showToast("Record successfully updated in safe remote cache.")
         }
     }
 
     fun removePayment(paymentId: String) {
-        viewModelScope.launch {
-            try {
-                repository.deletePayment(paymentId)
-                showToast("Record successfully updated in safe remote cache.")
-            } catch (e: Exception) {
-                showToast("Operation failed: ${e.localizedMessage}")
+        checkNetworkAndExecute {
+            val paymentToDelete = payments.value.find { it.paymentId == paymentId }
+            val loanId = paymentToDelete?.loanId
+
+            repository.deletePayment(paymentId)
+
+            if (loanId != null) {
+                reevaluateLoanStatus(loanId, deletedPaymentId = paymentId)
+            }
+            showToast("Record successfully updated in safe remote cache.")
+        }
+    }
+
+    private suspend fun reevaluateLoanStatus(loanId: String, deletedPaymentId: String? = null) {
+        val currentLoans = loans.value
+        val loan = currentLoans.find { it.loanId == loanId } ?: return
+
+        // Query remaining valid payments for this specific loanId
+        val remainingPayments = payments.value.filter {
+            it.loanId == loanId && (deletedPaymentId == null || it.paymentId != deletedPaymentId)
+        }
+
+        // Evaluate loan summary using an ACTIVE status copy to determine true outstanding liability
+        val activeLoan = loan.copy(status = "ACTIVE")
+        val summary = Calculations.calculateLoanSummary(activeLoan, remainingPayments)
+
+        val isClosedOrCleared = loan.status.equals("CLOSED", ignoreCase = true) || loan.status.equals("Closed", ignoreCase = true)
+
+        if (isClosedOrCleared) {
+            // Dynamic Loan Status Restoration:
+            // If a loan was previously marked as "Closed" (or "Cleared") and a payment associated with it is deleted,
+            // causing the remaining paid amount to fall below the total required payoff balance,
+            // automatically revert the loan status back to "Active" (or "OVERDUE" if past due date).
+            if (summary.outstandingBalance > 0.01) {
+                val restoredStatus = if (loan.dueDate > 0 && System.currentTimeMillis() > loan.dueDate) "OVERDUE" else "ACTIVE"
+                repository.updateLoanStatus(loanId, restoredStatus)
+            }
+        } else {
+            // If loan was ACTIVE or OVERDUE, check if remaining balance is now fully cleared
+            if (summary.outstandingBalance <= 0.01) {
+                repository.updateLoanStatus(loanId, "CLOSED")
+            } else {
+                val currentStatusIsActive = loan.status.equals("ACTIVE", ignoreCase = true)
+                val isPastDue = loan.dueDate > 0 && System.currentTimeMillis() > loan.dueDate
+                if (currentStatusIsActive && isPastDue) {
+                    repository.updateLoanStatus(loanId, "OVERDUE")
+                }
             }
         }
     }
 
     fun closeLoanDirectly(loanId: String) {
-        viewModelScope.launch {
-            try {
-                repository.updateLoanStatus(loanId, "CLOSED")
-                showToast("Record successfully updated in safe remote cache.")
-            } catch (e: Exception) {
-                showToast("Operation failed: ${e.localizedMessage}")
-            }
+        checkNetworkAndExecute {
+            repository.updateLoanStatus(loanId, "CLOSED")
+            showToast("Record successfully updated in safe remote cache.")
         }
     }
 
     fun settleLoanDeficit(loanId: String, deficit: Double) {
-        viewModelScope.launch {
-            try {
-                val payment = Payment(
-                    paymentId = "",
-                    loanId = loanId,
-                    amount = deficit,
-                    paymentType = "LOAN_CLEARANCE",
-                    paymentDate = System.currentTimeMillis(),
-                    remarks = "Auto-settled deficit on closure"
-                )
-                repository.addPayment(payment)
-                repository.updateLoanStatus(loanId, "CLOSED")
-                showToast("Record successfully updated in safe remote cache.")
-            } catch (e: Exception) {
-                showToast("Operation failed: ${e.localizedMessage}")
-            }
+        checkNetworkAndExecute {
+            val payment = Payment(
+                paymentId = "",
+                loanId = loanId,
+                amount = deficit,
+                paymentType = "LOAN_CLEARANCE",
+                paymentDate = System.currentTimeMillis(),
+                remarks = "Auto-settled deficit on closure"
+            )
+            repository.addPayment(payment)
+            repository.updateLoanStatus(loanId, "CLOSED")
+            showToast("Record successfully updated in safe remote cache.")
         }
     }
 
     fun markLoanInsolvent(loanId: String, borrowerId: String) {
-        viewModelScope.launch {
-            try {
-                repository.updateLoanStatus(loanId, "INSOLVENT_IP")
-                repository.markBorrowerImpaired(borrowerId)
-                showToast("Record successfully updated in safe remote cache.")
-            } catch (e: Exception) {
-                showToast("Operation failed: ${e.localizedMessage}")
-            }
+        checkNetworkAndExecute {
+            repository.updateLoanStatus(loanId, "INSOLVENT_IP")
+            repository.markBorrowerImpaired(borrowerId)
+            showToast("Record successfully updated in safe remote cache.")
         }
     }
 
     fun declareLoanInsolventWithRemark(loanId: String, borrowerId: String, remark: String) {
-        viewModelScope.launch {
-            try {
-                repository.updateLoanInsolvent(loanId, "Insolvent_IP", remark)
-                repository.markBorrowerImpaired(borrowerId)
-                showToast("Record successfully updated in safe remote cache.")
-            } catch (e: Exception) {
-                showToast("Operation failed: ${e.localizedMessage}")
-            }
+        checkNetworkAndExecute {
+            repository.updateLoanInsolvent(loanId, "Insolvent_IP", remark)
+            repository.markBorrowerImpaired(borrowerId)
+            showToast("Record successfully updated in safe remote cache.")
         }
     }
 
