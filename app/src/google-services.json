@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "508360674988",
+    "project_id": "vaddi-app-24e5a",
+    "storage_bucket": "vaddi-app-24e5a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:508360674988:android:4fd23511b5806bd805d909",
+        "android_client_info": {
+          "package_name": "com.aistudio.vaddiapp.xynqp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCbNE2afWCXRzuSemBXoPr3ovJF2F-C3oU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
